@@ -1,5 +1,7 @@
+import hmac
 import json
 import math
+import os
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,6 +9,8 @@ from fastapi.responses import JSONResponse
 
 CODE = "svc-5b961490b8"
 SERVICE_FEE = 15
+# Set API_KEY in the host's environment variables; never commit the key.
+API_KEY = os.environ.get("API_KEY", "").strip()
 
 app = FastAPI()
 app.add_middleware(
@@ -42,6 +46,11 @@ def is_number(value):
 
 @app.post("/total")
 async def total(request: Request):
+    sent_key = request.headers.get("x-api-key", "")
+    # If API_KEY is not configured, reject everything
+    if not API_KEY or not hmac.compare_digest(sent_key.encode(), API_KEY.encode()):
+        return JSONResponse(status_code=401, content={"error": "invalid or missing API key"})
+
     try:
         order = json.loads(await request.body())
     except (ValueError, RecursionError):
