@@ -1,6 +1,9 @@
-from fastapi import FastAPI
+import json
+import math
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from fastapi.responses import JSONResponse
 
 CODE = "svc-5b961490b8"
 SERVICE_FEE = 15
@@ -24,19 +27,47 @@ def verify():
     return {"code": CODE}
 
 
-class Item(BaseModel):
-    sku: str
-    price: int
-    qty: int
+def bad_request(message):
+    return JSONResponse(status_code=400, content={"error": message})
 
 
-class Order(BaseModel):
-    items: list[Item]
+def is_number(value):
+    # bool is a subclass of int in Python, so exclude it explicitly
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    return isinstance(value, float) and math.isfinite(value)
 
 
 @app.post("/total")
-def total(order: Order):
-    amount = sum(i.price * i.qty for i in order.items if i.sku != "straw")
-    if order.items:
+async def total(request: Request):
+    try:
+        order = json.loads(await request.body())
+    except (ValueError, RecursionError):
+        return bad_request("body is not valid JSON")
+
+    if not isinstance(order, dict) or not isinstance(order.get("items"), list):
+        return bad_request("items must be a list")
+
+    amount = 0
+    for item in order["items"]:
+        if not isinstance(item, dict):
+            return bad_request("each item must be an object")
+
+        qty = item.get("qty")
+        if not is_number(qty) or qty < 1 or qty != int(qty):
+            return bad_request("qty must be a whole number of at least 1")
+
+        price = item.get("price")
+        if not is_number(price) or price < 0:
+            return bad_request("price must be a number of at least 0")
+
+        if item.get("sku") != "straw":
+            amount += price * int(qty)
+
+    if order["items"]:
         amount += SERVICE_FEE
+    if isinstance(amount, float) and amount.is_integer():
+        amount = int(amount)
     return {"total": amount}
