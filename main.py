@@ -2,6 +2,7 @@ import hmac
 import json
 import math
 import os
+from fractions import Fraction
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,6 +10,8 @@ from fastapi.responses import JSONResponse
 
 CODE = "svc-5b961490b8"
 SERVICE_FEE = 15
+COUPON_CODE = "ROE39"
+COUPON_PAYABLE = Fraction(85, 100)  # 15% off the items
 # Set API_KEY in the host's environment variables; never commit the key.
 API_KEY = os.environ.get("API_KEY", "").strip()
 
@@ -71,8 +74,15 @@ def compute_total(order):
         if item.get("sku") != "straw":
             amount += price * int(qty)
 
+    discounted = order.get("coupon") == COUPON_CODE
+    if discounted:
+        # Exact arithmetic, so that .5 cases round correctly
+        amount = Fraction(str(amount)) * COUPON_PAYABLE
     if order["items"]:
         amount += SERVICE_FEE
+    if discounted:
+        # Half rounds up (Python's round() would round half to even)
+        amount = math.floor(amount + Fraction(1, 2))
     if isinstance(amount, float) and amount.is_integer():
         amount = int(amount)
     return amount, None
